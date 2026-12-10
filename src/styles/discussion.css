@@ -244,3 +244,17 @@
 .android:not(.phone-ui) #view:has(.discussion-workspace) .stage-tabs {
   padding-block: 2px;
 }
+
+.discussion-conditions summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+
+.discussion-repeat {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted);
+}

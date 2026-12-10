@@ -1,3 +1,4 @@
+import { discussionScripts, replyName, statementName, statementEvents, topicEvents } from "../domain/discussion.js";
 import { presentInvestigationItems } from "../domain/investigation-world.js";
 import { restoreInvestigationRowItem } from "./investigation-pool.js";
 import { dialogueLinkDialog, dialogueLinkSelection } from "./encyclopedia.js";
@@ -202,7 +203,7 @@ export function copyRowsButton(ids = state.selectedRowIds) {
 export function pasteRows(bundle, ids = state.selectedRowIds) {
   if (state.view.type !== "stage" || !bundle?.rows?.length) return false;
   const roots = currentRows();
-  if (!roots) return toast("请先新建调查卡片");
+  if (!roots) return toast(currentStage()?.kind === "discussion" ? "请先添加回应或公共脚本" : "请先新建调查卡片");
   const locs = selectedRoots(roots, ids);
   const anchor = locs.at(-1);
   const dest = anchor?.rows || roots;
@@ -803,7 +804,7 @@ export function insertRowAt(id, type = "dialogue", position = "below") {
 export function addRow(type = "dialogue", afterId = null) {
   if (afterId) return insertRowAt(afterId, type);
   const rows = currentRows();
-  if (!rows) return toast("请先新建调查卡片");
+  if (!rows) return toast(currentStage()?.kind === "discussion" ? "请先添加回应或公共脚本" : "请先新建调查卡片");
   const item = currentInvestigationItem();
   if (item) expandInvestigationEditor(item.id);
   const row = line(type),
@@ -1002,6 +1003,13 @@ export function moveRowDialog(id) {
               rows: script.rows,
             })),
           )
+        : st.kind === "discussion" ? Array.from(discussionScripts(st.discussion))
+            .filter(({ reply }) => reply.rows !== current)
+            .map(({ topic, statement, reply }) => ({
+              id: reply.id, rows: reply.rows,
+              label: [R(c.routeId)?.name, c.title, st.title, topic.title, statement && statementName(topic, statement.id),
+                replyName(reply, statement ? statementEvents : topicEvents), reply.condition].filter(Boolean).join(" / "),
+            }))
         : st.rows === current
           ? []
           : [
@@ -1095,7 +1103,7 @@ export function bulkDialog() {
         .filter((x) => x.trim()),
       create = $("#bulk-create").checked,
       rows = currentRows();
-    if (!rows) return toast("请先新建调查卡片");
+    if (!rows) return toast(currentStage()?.kind === "discussion" ? "请先添加回应或公共脚本" : "请先新建调查卡片");
     if (!list.length) return toast("请粘贴对白");
     const item = currentInvestigationItem();
     if (item) expandInvestigationEditor(item.id);

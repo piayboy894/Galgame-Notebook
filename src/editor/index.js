@@ -1,3 +1,4 @@
+import { discussionAction } from "./discussion.js";
 import { investigationWorldDialog, leaveInvestigationCards } from "./investigation-world.js";
 import { investigationInheritanceDialog, investigationPoolDialog, openInvestigationSource } from "./investigation-pool.js";
 import {
@@ -136,6 +137,7 @@ window.addEventListener("resize", () => {
 
 export // Event delegation keeps document state independent of the current view.
 function dispatch(action, el) {
+  if (action.startsWith("disc-")) return discussionAction(action, el);
   const id = el.dataset.id;
   switch (action) {
     case "board-list":

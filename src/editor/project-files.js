@@ -1,3 +1,4 @@
+import { discussionOutline, discussionReadingRule, discussionExitRule } from "../domain/discussion.js";
 import { investigationIndex, matchesInheritedInvestigationScript } from "../domain/investigation-inheritance.js";
 import { isInvestigationPresent, presentInvestigationItems } from "../domain/investigation-world.js";
 import { investigationStageLabel } from "./investigation-world.js";
@@ -19,7 +20,7 @@ import {
   isAndroid,
   projectStorageName,
 } from "../platform/runtime";
-import { flattenRows, normalizeProject, newProject } from "../domain/project.js";
+import { flattenRows, normalizeProject, newProject, stageRootRows } from "../domain/project.js";
 import { clone, uid, now } from "../domain/primitives.js";
 import {
   mutate,
@@ -39,6 +40,7 @@ import {
   R,
   S,
   currentChapter,
+  currentStage,
   option,
   attr,
   btn,
@@ -489,6 +491,7 @@ export function adopt(
   state.expandedInvestigationItems.clear();
   state.previewInvestigationItems.clear();
   state.investigationScriptsByItem.clear();
+  state.discussionFocus.clear();
   state.activeInspectObjectId = null;
   state.selectedInvestigationCardIds.clear();
   state.project = p;
@@ -921,13 +924,16 @@ function chapterDestination(chapterId, stageId) {
 
 export function markdownScopeDialog() {
   const chapterId = currentChapter()?.id;
+  const stage = currentStage();
+  const discussionId = stage?.kind === "discussion" ? stage.id : "";
   modal(
     "按范围导出可读剧本",
     `<div class="field"><label for="markdown-scope">导出范围</label><select id="markdown-scope" class="input" autofocus>
+      ${discussionId ? option("stage:" + discussionId, "仅本场讨论 · " + stage.title, "stage:" + discussionId) : ""}
       ${option("", "整个项目", chapterId ? null : "")}
       ${state.project.routes.map((route) => `<optgroup label="${attr(route.name)}">
         ${option("route:" + route.id, "整条路线 · " + route.name)}
-        ${routeChapters(route.id).map((chapter) => option("chapter:" + chapter.id, chapter.title, "chapter:" + chapterId)).join("")}
+        ${routeChapters(route.id).map((chapter) => option("chapter:" + chapter.id, chapter.title, discussionId ? null : "chapter:" + chapterId)).join("")}
       </optgroup>`).join("")}</select></div>
     <p class="investigation-form-help">部分导出会写入所选范围内实际生效的对白。指向范围外的分支仍保留完整去向。</p>`,
     btn("取消", null, "modal-close") + '<button class="btn primary" id="markdown-scope-export">导出 Markdown</button>',
@@ -940,20 +946,23 @@ export function markdownScopeDialog() {
 }
 
 export async function exportMarkdown(scope = null) {
+  const single = scope?.type === "stage" ? S(scope.id) : null;
+  if (scope?.type === "stage" && !single) return toast("未找到要导出的阶段");
+  const stagesIn = (chapter) => single ? [single.stage] : chapter.stages;
   const chapterGroups = state.project.routes.map((route) => ({
     route,
     chapters: routeChapters(route.id).filter((chapter) => !scope ||
-      (scope.type === "route" ? route.id === scope.id : chapter.id === scope.id)),
+      (scope.type === "route" ? route.id === scope.id : chapter.id === (single?.chapter.id || scope.id))),
   })).filter(({ chapters }) => chapters.length);
   const chapters = chapterGroups.flatMap(({ chapters }) => chapters);
-  const stages = chapters.flatMap((chapter) => chapter.stages);
+  const stages = chapters.flatMap(stagesIn);
   const investigations = stages.filter((stage) => stage.kind === "investigation");
   const worldIndex = investigationIndex(state.project);
   const includedStages = new Set(investigations.map((stage) => stage.id));
   const compact = new Set();
   const readableRows = (stage) => stage.kind === "investigation"
     ? presentInvestigationItems(stage).flatMap(investigationScripts).flatMap((script) => script.rows)
-    : stage.rows;
+    : stageRootRows(stage);
   for (const stage of investigations) {
     const active = presentInvestigationItems(stage);
     const source = worldIndex.stages.get(stage.worldSourceId)?.stage;
@@ -974,6 +983,7 @@ export async function exportMarkdown(scope = null) {
   const scoped = Boolean(scope);
   const usedSpeakers = new Set([
     ...rows.map((row) => row.speakerId),
+    ...stages.flatMap((s) => s.discussion?.topics.flatMap((t) => t.statements.map((p) => p.speakerId)) || []),
     ...investigations.flatMap((stage) => presentInvestigationItems(stage).map((item) => item.characterId)),
   ]);
   const usedTerms = new Set(rows.flatMap((row) => (row.encyclopediaLinks || []).map((link) => link.entryId)));
@@ -982,9 +992,10 @@ export async function exportMarkdown(scope = null) {
     appendMarkdownRows(lines, [row]);
     return lines.join("\n").trimEnd();
   }, compact);
-  const scopeName = scope?.type === "route" ? R(scope.id)?.name : C(scope?.id)?.title;
+  const scopeName = single?.stage.title || (scope?.type === "route" ? R(scope.id)?.name : C(scope?.id)?.title);
   const out = ["# " + state.project.title, ""];
   if (scopeName) out.push("> 范围 · " + scopeName, "");
+  if (stages.some((s) => s.kind === "discussion")) out.push("> " + discussionReadingRule, "", "> " + discussionExitRule, "");
   if (plan.hasReferences)
     out.push("> 「沿用」按所指脚本的条目顺序展开，之后继续阅读本段。", "");
   if (investigations.some((stage) => stage.worldSourceId))
@@ -996,7 +1007,7 @@ export async function exportMarkdown(scope = null) {
     out.push("## 角色", "");
     for (const p of characters) out.push("### " + p.name, p.notes, "");
   }
-  const usedFlags = new Set(chapters.flatMap((chapter) => chapter.unlock.rules
+  const usedFlags = new Set((single ? [] : chapters).flatMap((chapter) => chapter.unlock.rules
     .filter((rule) => rule.type === "flag").map((rule) => rule.targetId)));
   for (const stage of stages)
     if (stage.kind === "investigation")
@@ -1014,12 +1025,12 @@ export async function exportMarkdown(scope = null) {
   for (const { route, chapters } of chapterGroups) {
     out.push("## " + route.name, "");    for (const c of chapters) {
       out.push("### " + c.title, "");
-      if (c.ending !== "continue")
+      if (!single && c.ending !== "continue")
         out.push(
           "收束：" + (c.ending === "pause" ? "未完待续" : "路线结局"),
           "",
         );
-      if (c.unlock.rules.length)
+      if (!single && c.unlock.rules.length)
         out.push(
           "解锁（" +
             (c.unlock.mode === "all" ? "全部满足" : "任一满足") +
@@ -1036,13 +1047,13 @@ export async function exportMarkdown(scope = null) {
           ),
           "",
         );
-      if (c.summary) out.push(c.summary, "");
-      for (const st of c.stages) {
+      if (!single && c.summary) out.push(c.summary, "");
+      for (const st of stagesIn(c)) {
         out.push(
           "#### " +
             st.title +
             " [" +
-            (st.kind === "investigation" ? st.worldSourceId ? "调查" : "独立调查" : "剧情") +
+            (st.kind === "investigation" ? st.worldSourceId ? "调查" : "独立调查" : st.kind === "discussion" ? "推理讨论" : "剧情") +
             "]",
           "",
         );
@@ -1077,6 +1088,11 @@ export async function exportMarkdown(scope = null) {
               const text = plan.render(item, script);
               if (text) out.push(text, "");
             }
+          }
+        } else if (st.kind === "discussion") {
+          for (const part of discussionOutline(st.discussion, state.project.characters)) {
+            if (part.rows) appendMarkdownRows(out, part.rows);
+            else out.push(({ topic: "##### ", statement: "###### ", phrase: "> ", trigger: "◆ " }[part.kind] || "") + part.text, "");
           }
         } else appendMarkdownRows(out, st.rows);
       }

@@ -13,9 +13,9 @@ export const statementEvents = {
   failure: "出示错误证物",
 };
 export const discussionReadingRule =
-  "证词依次循环，同一发言共用回应。按本次询问或实际出示的证物，取首条满足条件的回应。再次询问缺省沿用询问；错证扣推理值，优先用该发言的错证回应，其次用议题通用回应。";
+  "证词循环，同一发言共用回应。按询问或实际出示的证物取首条满足条件的回应。再次询问默认沿用询问。错证扣推理值，优先用发言回应，其次用议题通用回应。";
 export const discussionExitRule =
-  "回应读完才转场。正常完成先读公共结论，再走默认接续；直接转入或结束跳过原议题结论。重入议题会重置询问与证词显现，推理值默认沿用。";
+  "互动回应读完默认返回证词。正常完成先读公共结论，再走默认接续；直接转入或结束跳过原议题结论。重入议题会重置询问与证词显现，推理值默认沿用。";
 
 export const newDiscussion = () => ({ entryId: "", topics: [] });
 export const newPhrase = () => ({
@@ -230,7 +230,7 @@ export function* discussionOutline(d, characters) {
     yield { text: "尚无议题" };
     return;
   }
-  yield { text: "入口 → " + topicName(d, d.entryId) };
+  yield { text: "入口 → " + topicName(d, d.entryId), kind: "entry" };
   function* replies(list, events) {
     for (const r of list) {
       yield {
@@ -238,19 +238,26 @@ export function* discussionOutline(d, characters) {
           replyName(r, events) +
           (r.condition ? "（当" + r.condition + "）" : ""),
         kind: "trigger",
+        reply: r,
       };
-      if (r.rows.length) yield { rows: r.rows };
+      if (r.rows.length) yield { rows: r.rows, reply: r };
       for (const alt of r.alternatives)
         yield { text: "若" + alt.when + " → " + exitName(d, r.event, alt) };
       yield {
         text:
           (r.alternatives.length ? "否则 → " : "↳ ") +
           exitName(d, r.event, r.exit),
+        kind: "exit",
+        reply: r,
       };
     }
   }
   for (const t of d.topics) {
-    yield { text: topicName(d, t.id), kind: "topic" };
+    yield {
+      text: topicName(d, t.id),
+      kind: "topic",
+      entry: t.id === d.entryId,
+    };
     yield {
       text:
         "默认接续 → " +
@@ -283,10 +290,11 @@ export function* discussionOutline(d, characters) {
       }
       yield* replies(s.replies, statementEvents);
     }
-    yield* replies(
-      t.replies.filter((r) => r.event !== "before"),
-      topicEvents,
-    );
+    const common = t.replies.filter((r) => r.event !== "before");
+    if (common.length) {
+      yield { kind: "common", text: "议题公共脚本" };
+      yield* replies(common, topicEvents);
+    }
   }
 }
 

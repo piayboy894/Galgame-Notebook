@@ -1,3 +1,6 @@
+import { bulkDialog } from "./row-operations.js";
+import { clone } from "../domain/primitives.js";
+import { regenRowIds } from "../domain/project.js";
 import { rehearseDiscussion } from "./discussion-rehearsal.js";
 import {
   addDiscussionTopic,
@@ -61,10 +64,10 @@ export function discussionEditor(stage, scriptTable) {
   if (!t)
     return `<div class="discussion-empty"><h2>推理讨论</h2><p>从玩家要厘清的第一个问题开始。</p>${btn("添加首个议题", "plus", "disc-topic-add", "primary")}</div>`;
   const topicBar = `<div class="discussion-topicbar">${pick("discussion-topic", topicOptions(d, t.id))}${btn("添加议题", "plus", "disc-topic-add")}${ib("settings", "disc-topic-edit", "议题设置")}${btn("试走", "play", "disc-rehearse", "ghost")}</div>`;
-  const nav = `<nav class="discussion-nav" aria-label="议题编排"><header><h3>发言顺序</h3>${ib("plus", "disc-statement-add", "添加发言")}</header>
+  const nav = `<nav class="discussion-nav" aria-label="议题编排"><header><h3>发言顺序</h3>${btn("添加发言", "plus", "disc-statement-add", "ghost")}</header>
     <button data-act="disc-topic-scripts"${activeClass(!s)}>${ico("layers")}<span>议题公共脚本</span></button>
     ${t.statements.map((part, i) => `<button data-act="disc-statement-open" data-id="${attr(part.id)}"${activeClass(part === s)}><small>${i + 1}</small><span><strong>${esc(speakerName(part, state.project.characters))}</strong><span class="discussion-snippet">${esc(statementSummary(part))}</span></span></button>`).join("")}
-    ${btn("添加发言", "plus", "disc-statement-add", "ghost")}</nav>`;
+    </nav>`;
   const phonePicker = `<div class="discussion-locator">${pick("discussion-part-picker", option("", "议题公共脚本", s?.id || "") + t.statements.map((part, i) => option(part.id, i + 1 + " · " + speakerName(part, state.project.characters) + " · " + statementSummary(part).slice(0, 24), s?.id)).join(""))}${ib("plus", "disc-statement-add", "添加发言")}</div>`;
   const statementBody = s
     ? `<section class="discussion-testimony"><header><h3>${statementName(t, s.id)} · ${esc(speakerName(s, state.project.characters))}</h3>${ib("dots", "disc-statement-menu", "发言操作")}</header>
@@ -94,12 +97,18 @@ export function discussionEditor(stage, scriptTable) {
       ),
     )
     .join("");
+  const repeatHint =
+    s &&
+    reply?.event === "press" &&
+    !s.replies.some((r) => r.event === "repeat")
+      ? `<div class="discussion-repeat"><small>再次询问沿用询问回应</small>${btn("改写再次询问", "edit", "disc-repeat-write", "ghost")}</div>`
+      : "";
   const thread = `<section class="discussion-thread"><header><h3>${title}</h3>${btn(s ? "添加回应" : "添加公共脚本", "plus", "disc-reply-add")}</header>
     ${
       reply
         ? `<div class="discussion-replybar">${pick("discussion-reply", replies)}${ib("settings", "disc-reply-edit", "触发与去向")}${ib("dots", "disc-reply-menu", "回应操作")}</div>
     <p class="discussion-path">${esc(exitName(d, reply.event, reply.exit))}${reply.alternatives.length ? " · " + reply.alternatives.length + " 个条件去向" : ""}</p>
-    ${scriptTable(reply.rows)}`
+    ${repeatHint}${scriptTable(reply.rows)}${btn("批量录入对白", "file", "disc-bulk", "ghost")}`
         : `<p class="discussion-hint">${s ? "在这段发言上写询问、再次询问或出示证物时的回应。" : "可在开场、证词循环、正常收束或出示错证时插入对白。"} </p>`
     }</section>`;
   return `<div class="discussion-workspace">${topicBar}${phonePicker}<div class="discussion-layout">${nav}<div class="discussion-page script-scroll">${statementBody}${thread}</div></div></div>`;
@@ -256,10 +265,18 @@ function speakerDialog(stage, topic, statement) {
         'list="disc-speakers" autocomplete="off" autofocus placeholder="选择角色，或输入临时姓名"',
       ),
     ) +
-      suggestions(
-        "disc-speakers",
-        characters.map((c) => c.name),
-      ),
+      suggestions("disc-speakers", [
+        ...characters.map((c) => c.name),
+        ...stage.discussion.topics.flatMap((t) =>
+          t.statements.map((s) => speakerName(s, characters)),
+        ),
+      ]) +
+      (statement
+        ? ""
+        : field(
+            "证词",
+            '<textarea class="input" id="disc-initial-phrases" rows="3" placeholder="直接写或粘贴，一行一句"></textarea>',
+          )),
     submit(statement ? "保存" : "添加"),
   );
   $("#discussion-save").onclick = () => {
@@ -270,11 +287,19 @@ function speakerDialog(stage, topic, statement) {
       const person = characters.find((p) => p.name === value);
       s.speakerId = person?.id || "";
       s.speaker = value;
-      if (!statement) topic.statements.push(s);
+      if (!statement) {
+        const phrases = $("#disc-initial-phrases")
+          .value.split(/\r?\n/)
+          .filter((line) => line.trim());
+        if (phrases.length)
+          s.phrases = phrases.map((text) => ({ ...newPhrase(), text }));
+        topic.statements.push(s);
+      }
       selectDiscussion(stage, topic.id, s.id);
     });
     closeModal();
-    if (!statement) $("[data-phrase-text]")?.focus();
+    if (!statement && !topic.statements.at(-1).phrases[0].text)
+      $("[data-phrase-text]")?.focus();
   };
 }
 
@@ -351,10 +376,43 @@ function readExit(container) {
   };
 }
 
-function replyDialog(stage, t, s, owner, reply, event) {
+function replyDialog(stage, t, s, owner, reply, event, variant = null) {
   const d = stage.discussion,
     r = reply || newReply(event),
     events = eventMap(s);
+  // A repeat variant starts with the chosen inquiry's actual conditions and ending.
+  if (variant)
+    Object.assign(r, {
+      condition: variant.condition,
+      exit: clone(variant.exit),
+      alternatives: clone(variant.alternatives),
+    });
+  const sources = reply
+    ? []
+    : Array.from(discussionScripts(d)).filter(({ reply }) => reply.rows.length);
+  const sourceField = sources.length
+    ? field(
+        "对白底稿（复制后独立编辑）",
+        pick(
+          "disc-copy-source",
+          option("", "从空白写起", variant?.id || "") +
+            sources
+              .map(({ topic, statement, reply: candidate }) => {
+                const label = [
+                  topicName(d, topic.id),
+                  statement && statementName(topic, statement.id),
+                  replyName(candidate, eventMap(statement)),
+                  candidate.condition,
+                  candidate.rows.find((row) => row.text)?.text?.slice(0, 24),
+                ]
+                  .filter(Boolean)
+                  .join(" / ");
+                return option(candidate.id, label, variant?.id);
+              })
+              .join(""),
+        ),
+      )
+    : "";
   const evidence =
     r.event === "evidence"
       ? field(
@@ -384,17 +442,13 @@ function replyDialog(stage, t, s, owner, reply, event) {
   modal(
     events[r.event] + " · 触发与去向",
     evidence +
-      field(
-        "回应条件",
-        input(
-          "disc-condition",
-          r.condition,
-          'placeholder="可选，直接写触发条件"',
-        ),
-      ) +
-      `<div class="field"><label>对白结束后</label><div id="disc-alternatives">${r.alternatives.map(alternative).join("")}</div>
-    <button type="button" class="btn ghost" id="disc-add-alt">${ico("plus")}条件去向</button>
-    <span id="disc-otherwise" class="tiny" ${r.alternatives.length ? "" : "hidden"}>其余情况</span><div class="discussion-exit" id="disc-exit">${exitFields(d, r.event, r.exit)}</div></div>`,
+      sourceField +
+      `<div class="field"><label>对白结束后<span id="disc-otherwise" ${r.alternatives.length ? "" : "hidden"}>（其余情况）</span></label>
+      <div class="discussion-exit" id="disc-exit">${exitFields(d, r.event, r.exit)}</div></div>
+    <details class="discussion-conditions" ${r.condition || r.alternatives.length ? "open" : ""}><summary>触发条件与分支去向</summary>
+      ${field("回应条件", input("disc-condition", r.condition, 'placeholder="直接写触发条件"'))}
+      <div id="disc-alternatives">${r.alternatives.map(alternative).join("")}</div>
+      <button type="button" class="btn ghost" id="disc-add-alt">${ico("plus")}条件去向</button></details>`,
     submit(reply ? "保存" : "添加"),
   );
   const alternatives = $("#disc-alternatives");
@@ -429,7 +483,23 @@ function replyDialog(stage, t, s, owner, reply, event) {
       r.condition = $("#disc-condition").value.trim();
       r.alternatives = alts;
       r.exit = readExit($("#disc-exit"));
-      if (!reply) owner.replies.push(r);
+      if (!reply) {
+        const source = sources.find(
+          ({ reply }) => reply.id === $("#disc-copy-source")?.value,
+        );
+        if (source) r.rows = clone(source.reply.rows).map(regenRowIds);
+        // Try this variant before a broader response to the same trigger.
+        const fallback = r.condition
+          ? owner.replies.findIndex(
+              (other) =>
+                other.event === r.event &&
+                other.evidence === r.evidence &&
+                !other.condition.trim(),
+            )
+          : -1;
+        if (fallback >= 0) owner.replies.splice(fallback, 0, r);
+        else owner.replies.push(r);
+      }
       selectDiscussion(stage, t.id, s?.id || "", r.id);
     });
     closeModal();
@@ -542,12 +612,23 @@ export function discussionAction(action, el) {
           removeFrom(s.phrases, phrase, "短句"),
         ),
       ]);
+    case "disc-bulk":
+      return bulkDialog();
+    case "disc-repeat-write":
+      return replyDialog(stage, t, s, owner, null, "repeat", reply);
     case "disc-reply-add":
       return menu(
         el,
         Object.entries(eventMap(s)).map(([event, label]) => ({
           label,
-          click: () => replyDialog(stage, t, s, owner, null, event),
+          click: () => {
+            const inquiry =
+              event === "repeat" &&
+              (reply?.event === "press"
+                ? reply
+                : s.replies.find((r) => r.event === "press" && !r.condition));
+            replyDialog(stage, t, s, owner, null, event, inquiry || null);
+          },
         })),
       );
     case "disc-reply-edit":

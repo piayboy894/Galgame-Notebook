@@ -1,4 +1,5 @@
-import { discussionOutline, discussionReadingRule, discussionExitRule } from "../domain/discussion.js";
+import { readableDiscussion } from "../domain/readable-discussion.js";
+import { discussionReadingRule, discussionExitRule } from "../domain/discussion.js";
 import { investigationIndex, matchesInheritedInvestigationScript } from "../domain/investigation-inheritance.js";
 import { isInvestigationPresent, presentInvestigationItems } from "../domain/investigation-world.js";
 import { investigationStageLabel } from "./investigation-world.js";
@@ -987,14 +988,18 @@ export async function exportMarkdown(scope = null) {
     ...investigations.flatMap((stage) => presentInvestigationItems(stage).map((item) => item.characterId)),
   ]);
   const usedTerms = new Set(rows.flatMap((row) => (row.encyclopediaLinks || []).map((link) => link.entryId)));
-  const plan = planReadableInvestigation(investigations, (row) => {
+  const renderRow = (row) => {
     const lines = [];
     appendMarkdownRows(lines, [row]);
     return lines.join("\n").trimEnd();
-  }, compact);
+  };
+  const plan = planReadableInvestigation(investigations, renderRow, compact);
   const scopeName = single?.stage.title || (scope?.type === "route" ? R(scope.id)?.name : C(scope?.id)?.title);
-  const out = ["# " + state.project.title, ""];
-  if (scopeName) out.push("> 范围 · " + scopeName, "");
+  const standalone = single?.stage.kind === "discussion";
+  const out = standalone
+    ? ["# " + single.stage.title + " [推理讨论]", "", [state.project.title, R(single.chapter.routeId)?.name, single.chapter.title].filter(Boolean).join(" / "), ""]
+    : ["# " + state.project.title, ""];
+  if (!standalone && scopeName) out.push("> 范围 · " + scopeName, "");
   if (stages.some((s) => s.kind === "discussion")) out.push("> " + discussionReadingRule, "", "> " + discussionExitRule, "");
   if (plan.hasReferences)
     out.push("> 「沿用」按所指脚本的条目顺序展开，之后继续阅读本段。", "");
@@ -1003,10 +1008,9 @@ export async function exportMarkdown(scope = null) {
   if (investigations.some((stage) => presentInvestigationItems(stage).some((item) => item.interactions.length)))
     out.push("> 按顺序使用首条命中的规则，否则使用启用的默认脚本。成功交互才计次。", "");
   const characters = state.project.characters.filter((p) => p.notes && (!scoped || usedSpeakers.has(p.id)));
-  if (characters.length) {
-    out.push("## 角色", "");
-    for (const p of characters) out.push("### " + p.name, p.notes, "");
-  }
+  const characterNotes = characters.length
+    ? ["## 角色", "", ...characters.flatMap((p) => ["### " + p.name, p.notes, ""])] : [];
+  if (!standalone) out.push(...characterNotes);
   const usedFlags = new Set((single ? [] : chapters).flatMap((chapter) => chapter.unlock.rules
     .filter((rule) => rule.type === "flag").map((rule) => rule.targetId)));
   for (const stage of stages)
@@ -1023,8 +1027,9 @@ export async function exportMarkdown(scope = null) {
     out.push("");
   }
   for (const { route, chapters } of chapterGroups) {
-    out.push("## " + route.name, "");    for (const c of chapters) {
-      out.push("### " + c.title, "");
+    if (!standalone) out.push("## " + route.name, "");
+    for (const c of chapters) {
+      if (!standalone) out.push("### " + c.title, "");
       if (!single && c.ending !== "continue")
         out.push(
           "收束：" + (c.ending === "pause" ? "未完待续" : "路线结局"),
@@ -1049,7 +1054,7 @@ export async function exportMarkdown(scope = null) {
         );
       if (!single && c.summary) out.push(c.summary, "");
       for (const st of stagesIn(c)) {
-        out.push(
+        if (!standalone) out.push(
           "#### " +
             st.title +
             " [" +
@@ -1090,14 +1095,12 @@ export async function exportMarkdown(scope = null) {
             }
           }
         } else if (st.kind === "discussion") {
-          for (const part of discussionOutline(st.discussion, state.project.characters)) {
-            if (part.rows) appendMarkdownRows(out, part.rows);
-            else out.push(({ topic: "##### ", statement: "###### ", phrase: "> ", trigger: "◆ " }[part.kind] || "") + part.text, "");
-          }
+          out.push(readableDiscussion(st.discussion, state.project.characters, renderRow, standalone ? 2 : 5), "");
         } else appendMarkdownRows(out, st.rows);
       }
     }
   }
+  if (standalone) out.push(...characterNotes);
   const encyclopedia = state.project.encyclopedia.filter((entry) => !scoped || usedTerms.has(entry.id));
   if (encyclopedia.length) {
     out.push("## 百科", "");

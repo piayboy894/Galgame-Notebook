@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { readableDiscussion } from "../src/domain/readable-discussion.js";
 import {
   addDiscussionTopic,
   discussionIssues,
@@ -100,4 +101,39 @@ it("checks broken references and detects a reachable loop with no ending", () =>
   expect(discussionIssues(d)).toContain(end.title + "没有从入口可达的路线");
   witness.phrases[0].afterId = "missing";
   expect(() => normalizeProject(project)).toThrow("询问来源");
+});
+
+it("keeps local changes, row order and independent endings when sharing discussion text", () => {
+  const { d, main, witness } = caseFile();
+  const original = newReply("press"),
+    variant = newReply("repeat"),
+    evidence = newReply("evidence");
+  const first = "我核对了值班室最后一扇门的门锁。".repeat(8);
+  const last = "值班簿留在了门卫室的窗台上。".repeat(8);
+  const make = (text) => Object.assign(line(), { text });
+  original.rows = [first, "九点刚过。", last].map(make);
+  variant.rows = [first, "当时已经十点。", last].map(make);
+  evidence.rows = [first, "九点刚过。", last].map(make);
+  evidence.evidence = "值班簿";
+  witness.replies = [original, variant, evidence];
+  const render = () => readableDiscussion(d, [], (r) => r.text);
+  let md = render();
+  expect(md.split(first)).toHaveLength(2);
+  expect(md.split(last)).toHaveLength(2);
+  expect(md).toContain("当时已经十点。");
+  expect(md).toContain("出示「值班簿」");
+  expect(md).toContain("读完 → 正常完成本议题");
+  expect(md).toContain("沿用本场对白 1");
+  // Identical printed words can be assigned to different speakers.
+  evidence.rows.forEach((r) => {
+    r.speakerId = "another-character";
+  });
+  md = render();
+  expect(md.split(first)).toHaveLength(3);
+  const only = newReply("after");
+  only.rows = [make("结论")];
+  main.replies.push(only);
+  expect(render()).toMatch(
+    /###### 议题公共脚本[\s\S]*公共结论[\s\S]*走默认接续/,
+  );
 });

@@ -1,3 +1,4 @@
+import { discussionScripts } from "./discussion.js";
 import { setEncyclopediaLinks, wrappedEncyclopediaLinks } from "./encyclopedia.js";
 import { investigationScripts } from "./investigation.js";
 
@@ -73,6 +74,7 @@ export function dialogueWrapChanges(project) {
   for (const chapter of project.chapters)
     for (const stage of chapter.stages) {
       visit(stage.rows);
+      for (const { reply } of discussionScripts(stage.discussion)) visit(reply.rows);
       for (const item of stage.objects || [])
         for (const script of investigationScripts(item)) visit(script.rows);
     }

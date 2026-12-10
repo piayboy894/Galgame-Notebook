@@ -1,3 +1,4 @@
+import { discussionScripts } from "./discussion.js";
 import { uid } from "./primitives.js";
 import { investigationItems, investigationScripts } from "./investigation.js";
 
@@ -125,7 +126,7 @@ export function projectGroups(project) {
       const containers =
         stage.kind === "investigation"
           ? (stage.objects || []).flatMap(investigationScripts).map((script) => script.rows)
-          : [stage.rows];
+          : stage.kind === "discussion" ? Array.from(discussionScripts(stage.discussion), ({ reply }) => reply.rows) : [stage.rows];
       for (const rows of containers)
         walkRows(rows, (loc) => {
           if (loc.row.type === "group") groups.push(loc.row);

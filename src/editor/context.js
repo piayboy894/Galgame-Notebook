@@ -8,6 +8,7 @@ import {
 
 /** Mutable editor session. Filesystem access lives behind the platform adapter. */
 export const state = {
+  discussionFocus: new Map(),
   activeInspectObjectId: null,
   selectedInvestigationCardIds: new Set(),
   investigationScriptsByItem: new Map(),
@@ -182,7 +183,8 @@ export const linesOf = (c) =>
               0,
             )
           : 0),
-      0,
+      s.discussion?.topics.reduce((n, t) => n + t.statements.reduce((m, part) =>
+        m + part.phrases.reduce((count, p) => count + p.text.replace(/\s/g, "").length, 0), 0), 0) || 0,
     );
 
 export const routeChapters = (id) =>

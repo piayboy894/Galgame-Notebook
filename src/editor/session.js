@@ -100,9 +100,25 @@ export function currentInvestigationScript(item = currentInvestigationItem()) {
   return item?.interactions.find((rule) => rule.id === state.investigationScriptsByItem.get(item.id)) || item;
 }
 
+export function discussionSelection(stage = currentStage()) {
+  const d = stage?.discussion;
+  if (!d) return {};
+  const focus = state.discussionFocus.get(stage.id) || {};
+  const topic = d.topics.find((t) => t.id === focus.topicId) || d.topics.find((t) => t.id === d.entryId);
+  const statement = focus.statementId === "" ? null : topic?.statements.find((s) => s.id === focus.statementId) || topic?.statements[0];
+  const owner = statement || topic;
+  const reply = owner?.replies.find((r) => r.id === focus.replyId) || owner?.replies[0];
+  return { topic, statement, owner, reply };
+}
+export function selectDiscussion(stage, topicId, statementId, replyId) {
+  state.discussionFocus.set(stage.id, { topicId, statementId, replyId });
+  state.selectedRowIds.clear();
+  state.selectionAnchor = null;
+}
 export function currentRows() {
   const s = currentStage();
   if (!s) return null;
+  if (s.kind === "discussion") return discussionSelection(s).reply?.rows || null;
   return s.kind === "investigation"
     ? currentInvestigationScript()?.rows || null
     : s.rows;

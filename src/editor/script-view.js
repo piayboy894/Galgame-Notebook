@@ -1,3 +1,4 @@
+import { discussionEditor, bindDiscussion } from "./discussion.js";
 import { previewRow } from "./dialogs.js";
 import { presentInvestigationItems } from "../domain/investigation-world.js";
 import { investigationSourceLabel } from "./investigation-pool.js";
@@ -59,7 +60,7 @@ export function renderChapter(e) {
       { text: r?.name || "" },
       { text: c.title },
     ]) +
-    `<div class="chapter-header"><input class="title-edit" data-bind="chapter-title" value="${attr(c.title)}" aria-label="章节标题" maxlength="300"><div class="view-actions">${btn("解锁", "link", "current-rules", "ghost")}${ib("note", "chapter-notes", "章节笔记")}${btn("阶段", "plus", "add-stage", "primary")}${ib("dots", "current-chapter-menu", "章节操作")}</div></div><div class="page-scroll">${c.summary ? `<div class="stage-summary">${esc(c.summary)}</div>` : ""}<div class="stage-grid">${c.stages.map((s, i) => `<article class="stage-card" data-act="open-stage" data-id="${attr(s.id)}" tabindex="0"><div class="stage-order">${state.sim.active ? `<button class="sim-check ${state.sim.chapters.has(c.id) || state.sim.stages.has(s.id) ? "done" : ""}" data-act="complete-stage" data-id="${attr(s.id)}" title="切换阶段完成状态">${state.sim.chapters.has(c.id) || state.sim.stages.has(s.id) ? ico("check") : ""}</button>` : ""}<span>${String(i + 1).padStart(2, "0")}</span>${ib("dots", "stage-menu", "阶段操作", `data-id="${attr(s.id)}"`)}</div><h2>${esc(s.title)}</h2>${s.notes ? `<p>${esc(s.notes)}</p>` : ""}<div class="stage-foot"><span>${s.kind === "investigation" ? "调查 · " + presentInvestigationItems(s).length + " 张卡片" : "剧情阶段"}</span><span>·</span><span>${branchRowCount(s)} 行脚本</span><span>·</span><span>${textCount(s)} 字</span><span class="spacer"></span>${ico("next")}</div></article>`).join("")}<button class="stage-add" data-act="add-stage" title="新建阶段">${ico("plus")}<span>阶段</span></button></div></div>`;
+    `<div class="chapter-header"><input class="title-edit" data-bind="chapter-title" value="${attr(c.title)}" aria-label="章节标题" maxlength="300"><div class="view-actions">${btn("解锁", "link", "current-rules", "ghost")}${ib("note", "chapter-notes", "章节笔记")}${btn("阶段", "plus", "add-stage", "primary")}${ib("dots", "current-chapter-menu", "章节操作")}</div></div><div class="page-scroll">${c.summary ? `<div class="stage-summary">${esc(c.summary)}</div>` : ""}<div class="stage-grid">${c.stages.map((s, i) => `<article class="stage-card" data-act="open-stage" data-id="${attr(s.id)}" tabindex="0"><div class="stage-order">${state.sim.active ? `<button class="sim-check ${state.sim.chapters.has(c.id) || state.sim.stages.has(s.id) ? "done" : ""}" data-act="complete-stage" data-id="${attr(s.id)}" title="切换阶段完成状态">${state.sim.chapters.has(c.id) || state.sim.stages.has(s.id) ? ico("check") : ""}</button>` : ""}<span>${String(i + 1).padStart(2, "0")}</span>${ib("dots", "stage-menu", "阶段操作", `data-id="${attr(s.id)}"`)}</div><h2>${esc(s.title)}</h2>${s.notes ? `<p>${esc(s.notes)}</p>` : ""}<div class="stage-foot"><span>${s.kind === "investigation" ? "调查 · " + presentInvestigationItems(s).length + " 张卡片" : s.kind === "discussion" ? "推理讨论 · " + s.discussion.topics.length + " 个议题" : "剧情阶段"}</span><span>·</span><span>${branchRowCount(s)} 行脚本</span><span>·</span><span>${textCount(s)} 字</span><span class="spacer"></span>${ico("next")}</div></article>`).join("")}<button class="stage-add" data-act="add-stage" title="新建阶段">${ico("plus")}<span>阶段</span></button></div></div>`;
 }
 
 export function speakerOptions(id) {
@@ -181,7 +182,10 @@ export function renderStage(e) {
     (compact ? "" : stageHeader(c, s, toolbar) + stageTabs(c, s)) +
     (investigation
       ? investigationCanvas(s, opened, investigationScript, compact ? toolbar : "")
-      : `<div class="selection-toolbar" id="selection-toolbar" hidden></div><div class="script-scroll">${stageScriptTable(s.rows)}</div>`);
+      : s.kind === "discussion"
+        ? '<div class="selection-toolbar" id="selection-toolbar" hidden></div>' + discussionEditor(s, stageScriptTable)
+        : `<div class="selection-toolbar" id="selection-toolbar" hidden></div><div class="script-scroll">${stageScriptTable(s.rows)}</div>`);
+  if (s.kind === "discussion") bindDiscussion(e, s);
   if (investigation) {
     $(".stage-tabs .active", e)?.scrollIntoView({
       block: "nearest",
@@ -213,7 +217,7 @@ function stageHeader(c, s, toolbar) {
       { text: c.title, act: "open-chapter", id: c.id },
       { text: s.title },
     ]) +
-    `<div class="stage-header"><input class="title-edit" value="${attr(s.title)}" data-bind="stage-title" aria-label="阶段标题" maxlength="300"><div class="view-actions">${toolbar}<span class="count desktop-only">${branchRowCount(s)} 行 · ${textCount(s)} 字</span>${ib("note", "stage-notes", "阶段笔记")}${ib("eye", "read-stage", "阅读本阶段")}${s.kind === "investigation" ? "" : btn("对白", "plus", "add-row", "primary")}${ib("dots", "script-menu", "脚本操作")}</div></div>`
+    `<div class="stage-header"><input class="title-edit" value="${attr(s.title)}" data-bind="stage-title" aria-label="阶段标题" maxlength="300"><div class="view-actions">${toolbar}<span class="count desktop-only">${branchRowCount(s)} 行 · ${textCount(s)} 字</span>${ib("note", "stage-notes", "阶段笔记")}${ib("eye", "read-stage", "阅读本阶段")}${s.kind === "story" ? btn("对白", "plus", "add-row", "primary") : ""}${ib("dots", "script-menu", "脚本操作")}</div></div>`
   );
 }
 

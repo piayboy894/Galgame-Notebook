@@ -191,7 +191,7 @@ function syncShell() {
   $("#mobile-save").disabled = state.saving || state.syncBusy;
   $("#mobile-save").classList.toggle("has-changes", state.dirty);
   $("#mobile-stage-bar").hidden = state.view.type !== "stage" || stage?.kind === "investigation";
-  $("#mobile-compose").hidden = state.view.type !== "stage" || stage?.kind === "investigation";
+  $("#mobile-compose").hidden = state.view.type !== "stage" || stage?.kind !== "story";
   $("#mobile-stage-picker").innerHTML =
     `<span>${esc(chapter?.title || "")} · ${esc(stage?.title || "")}</span>${ico("down")}`;
   $("#mobile-select").textContent =
@@ -232,7 +232,7 @@ function stagePicker() {
   const chapters = state.project.chapters;
   modal(
     "选择写作阶段",
-    `<div class="mobile-stage-list">${chapters.map((chapter) => `<h3>${esc(chapter.title)}</h3>${chapter.stages.map((stage) => `<button class="mobile-stage-choice ${stage.id === state.view.stageId ? "active" : ""}" data-chapter="${attr(chapter.id)}" data-stage="${attr(stage.id)}"><span>${esc(stage.title)}</span><small>${stage.kind === "investigation" ? "调查" : "剧情"}</small>${ico("next")}</button>`).join("")}`).join("") || '<p class="mobile-section-hint">先在大纲中创建章节和阶段。</p>'}</div>`,
+    `<div class="mobile-stage-list">${chapters.map((chapter) => `<h3>${esc(chapter.title)}</h3>${chapter.stages.map((stage) => `<button class="mobile-stage-choice ${stage.id === state.view.stageId ? "active" : ""}" data-chapter="${attr(chapter.id)}" data-stage="${attr(stage.id)}"><span>${esc(stage.title)}</span><small>${stage.kind === "investigation" ? "调查" : stage.kind === "discussion" ? "推理讨论" : "剧情"}</small>${ico("next")}</button>`).join("")}`).join("") || '<p class="mobile-section-hint">先在大纲中创建章节和阶段。</p>'}</div>`,
   );
   $$(".mobile-stage-choice").forEach(
     (button) =>

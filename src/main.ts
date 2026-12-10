@@ -6,4 +6,5 @@ import "./styles/adaptive.css";
 import "./styles/mobile.css";
 import "./styles/investigation.css";
 import "./styles/encyclopedia.css";
+import "./styles/discussion.css";
 import "./editor/index.js";

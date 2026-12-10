@@ -223,7 +223,7 @@ with sync_playwright() as playwright:
     page.get_by_role('button', name='完成', exact=True).click()
 
     saved = snapshot()
-    assert saved['version'] == 7
+    assert saved['version'] == 8
     page.close()
     # A v7 position override on an otherwise inherited card stays pale and locked.
     persisted_opening = next(stage for chapter in saved['chapters'] for stage in chapter['stages'] if stage['id'] == opening['id'])
